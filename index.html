@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Multiplayer Game Hub</title>
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+<style>
+body{
+    background:#020617;
+    color:#e5e7eb;
+    font-family:Arial;
+    text-align:center;
+    margin:0;
+}
+button,input{
+    padding:10px;
+    margin:5px;
+    font-size:15px;
+    border-radius:6px;
+    border:none;
+}
+.hidden{display:none;}
+.panel{
+    border:1px solid #334155;
+    padding:15px;
+    margin:10px auto;
+    max-width:350px;
+    background:#020617;
+}
+#board{
+    display:grid;
+    grid-template-columns:repeat(3,90px);
+    gap:8px;
+    justify-content:center;
+}
+.cell{
+    height:90px;
+    background:#1e293b;
+    font-size:40px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+}
+#chatBox{
+    height:150px;
+    overflow:auto;
+    background:#020617;
+    border:1px solid #334155;
+    padding:5px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🎮 Ultimate Multiplayer Game Hub</h1>
+
+<div id="menu" class="panel">
+    <input id="username" placeholder="Your name"><br>
+    <button onclick="createRoom()">Create Room</button><br>
+    <input id="roomId" placeholder="Room ID"><br>
+    <button onclick="joinRoom()">Join Room</button>
+    <p id="status"></p>
+</div>
+
+<div id="lobby" class="panel hidden">
+    <h3>Lobby</h3>
+    <button onclick="openGame('ttt')">Tic Tac Toe</button>
+    <button onclick="openGame('rps')">Rock Paper Scissors</button>
+    <button onclick="openGame('quiz')">Quiz Battle</button>
+    <button onclick="openGame('snake')">Snake</button>
+</div>
+
+<div id="ttt" class="panel hidden">
+    <h3>Tic Tac Toe</h3>
+    <p id="tttStatus"></p>
+    <div id="board"></div>
+</div>
+
+<div id="rps" class="panel hidden">
+    <h3>Rock Paper Scissors</h3>
+    <button onclick="rpsPlay('Rock')">✊</button>
+    <button onclick="rpsPlay('Paper')">✋</button>
+    <button onclick="rpsPlay('Scissors')">✌️</button>
+    <p id="rpsResult"></p>
+</div>
+
+<div id="quiz" class="panel hidden">
+    <h3>Quiz Battle</h3>
+    <p id="quizQ">Capital of Kenya?</p>
+    <button onclick="quizAnswer('A')">Nairobi</button>
+    <button onclick="quizAnswer('B')">Mombasa</button>
+    <button onclick="quizAnswer('C')">Kisumu</button>
+    <p id="quizScore"></p>
+</div>
+
+<div id="snake" class="panel hidden">
+    <h3>Snake (Turn-Based)</h3>
+    <button onclick="snakeMove('UP')">⬆️</button><br>
+    <button onclick="snakeMove('LEFT')">⬅️</button>
+    <button onclick="snakeMove('RIGHT')">➡️</button><br>
+    <button onclick="snakeMove('DOWN')">⬇️</button>
+    <p id="snakeLog"></p>
+</div>
+
+<div id="chat" class="panel hidden">
+    <h3>💬 Chat</h3>
+    <div id="chatBox"></div>
+    <input id="chatInput">
+    <button onclick="sendChat()">Send</button>
+</div>
+
+<script>
+let peer = new Peer();
+let conn;
+let me = "";
+let opponent = "";
+
+let tttBoard = Array(9).fill("");
+let mySymbol = "X";
+let turn = "X";
+
+let rpsChoice = "";
+let quizPoints = 0;
+
+peer.on("open", id=>{
+    status.innerText = "Your Room ID: " + id;
+});
+
+peer.on("connection", c=>{
+    conn = c;
+    setup();
+});
+
+function createRoom(){
+    me = username.value;
+    if(!me) return alert("Enter name");
+    menu.classList.add("hidden");
+    lobby.classList.remove("hidden");
+    chat.classList.remove("hidden");
+}
+
+function joinRoom(){
+    me = username.value;
+    if(!me) return alert("Enter name");
+    conn = peer.connect(roomId.value);
+    mySymbol = "O";
+    setup();
+}
+
+function setup(){
+    conn.on("open",()=>{
+        menu.classList.add("hidden");
+        lobby.classList.remove("hidden");
+        chat.classList.remove("hidden");
+        conn.send({type:"join",name:me});
+        drawTTT();
+    });
+
+    conn.on("data",d=>{
+        if(d.type==="join"){ opponent=d.name; }
+        if(d.type==="chat"){ chatBox.innerHTML+=`<div><b>${d.name}:</b> ${d.msg}</div>`; }
+        if(d.type==="ttt"){ tttBoard=d.board; turn=d.turn; drawTTT(); }
+        if(d.type==="rps"){ rpsResult.innerText = `${d.name} chose ${d.choice}`; }
+        if(d.type==="quiz"){ quizScore.innerText = d.msg; }
+        if(d.type==="snake"){ snakeLog.innerText = d.msg; }
+    });
+}
+
+function openGame(id){
+    document.querySelectorAll(".panel").forEach(p=>{
+        if(p.id && !["menu","lobby","chat"].includes(p.id)) p.classList.add("hidden");
+    });
+    document.getElementById(id).classList.remove("hidden");
+}
+
+function drawTTT(){
+    board.innerHTML="";
+    tttStatus.innerText = turn===mySymbol ? "Your Turn" : "Opponent's Turn";
+    tttBoard.forEach((c,i)=>{
+        let d=document.createElement("div");
+        d.className="cell";
+        d.innerText=c;
+        d.onclick=()=>{
+            if(c==="" && turn===mySymbol){
+                tttBoard[i]=mySymbol;
+                turn = mySymbol==="X"?"O":"X";
+                conn.send({type:"ttt",board:tttBoard,turn});
+                drawTTT();
+            }
+        };
+        board.appendChild(d);
+    });
+}
+
+function rpsPlay(c){
+    conn.send({type:"rps",choice:c,name:me});
+    rpsResult.innerText="You chose "+c;
+}
+
+function quizAnswer(a){
+    if(a==="A") quizPoints++;
+    conn.send({type:"quiz",msg:`${me} score: ${quizPoints}`});
+    quizScore.innerText="Your score: "+quizPoints;
+}
+
+function snakeMove(d){
+    let msg = me+" moved "+d;
+    conn.send({type:"snake",msg});
+    snakeLog.innerText=msg;
+}
+
+function sendChat(){
+    let msg = chatInput.value;
+    chatBox.innerHTML+=`<div><b>You:</b> ${msg}</div>`;
+    conn.send({type:"chat",msg,name:me});
+    chatInput.value="";
+}
+</script>
+
+</body>
+</html>
